@@ -62,3 +62,32 @@ def test_informacoes_do_modelo(client):
     assert corpo["modelo"] in {"regressao_logistica", "random_forest", "gradient_boosting"}
     assert 0 < corpo["limiar"] < 1
     assert "pr_auc" in corpo["metricas_teste"]
+
+
+def test_lista_vazia_retorna_400(client):
+    resposta = client.post("/prever", json=[])
+
+    assert resposta.status_code == 400
+    assert "vazia" in resposta.get_json()["erro"]
+
+
+def test_corpo_que_nao_e_json_retorna_400(client):
+    resposta = client.post("/prever", data="nao e json", content_type="application/json")
+
+    assert resposta.status_code == 400
+    assert "detalhes" not in resposta.get_json()
+
+
+def test_erro_em_lote_indica_qual_leitura_falhou(client):
+    resposta = client.post("/prever", json=[NORMAL, {**NORMAL, "torque_nm": -1}])
+
+    assert resposta.status_code == 400
+    assert [d["campo"] for d in resposta.get_json()["detalhes"]] == ["1.torque_nm"]
+
+
+def test_lote_acima_do_limite_retorna_413(client):
+    from falhas.api import MAX_LEITURAS
+
+    resposta = client.post("/prever", json=[NORMAL] * (MAX_LEITURAS + 1))
+
+    assert resposta.status_code == 413

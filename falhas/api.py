@@ -13,6 +13,7 @@ from falhas.dados import FEATURES, criar_features
 from falhas.modelo import nivel_de_risco
 
 MODELO_PADRAO = Path(__file__).resolve().parent.parent / "modelos" / "modelo.joblib"
+MAX_LEITURAS = 1000  # limite por requisição para não travar a API com lotes enormes
 
 
 class Leitura(BaseModel):
@@ -50,14 +51,27 @@ def create_app(caminho_modelo: str | Path | None = None) -> Flask:
     @app.post("/prever")
     def prever():
         corpo = request.get_json(force=True, silent=True)
-        leituras = corpo if isinstance(corpo, list) else [corpo or {}]
-        try:
-            validadas = [Leitura.model_validate(item) for item in leituras]
-        except ValidationError as erro:
-            detalhes = [
-                {"campo": ".".join(map(str, e["loc"])), "erro": e["msg"]}
-                for e in erro.errors(include_url=False)
-            ]
+        if not isinstance(corpo, dict | list):
+            return jsonify({"erro": "Envie um objeto JSON ou uma lista de objetos."}), 400
+        e_lote = isinstance(corpo, list)
+        leituras = corpo if e_lote else [corpo]
+        if not leituras:
+            return jsonify({"erro": "A lista de leituras está vazia."}), 400
+        if len(leituras) > MAX_LEITURAS:
+            return jsonify({"erro": f"Envie no máximo {MAX_LEITURAS} leituras por requisição."}), 413
+
+        validadas, detalhes = [], []
+        for indice, item in enumerate(leituras):
+            try:
+                validadas.append(Leitura.model_validate(item))
+            except ValidationError as erro:
+                # Em lote, o índice no nome do campo mostra qual leitura veio errada (ex.: "1.torque_nm")
+                prefixo = [indice] if e_lote else []
+                detalhes += [
+                    {"campo": ".".join(map(str, prefixo + list(e["loc"]))), "erro": e["msg"]}
+                    for e in erro.errors(include_url=False)
+                ]
+        if detalhes:
             return jsonify({"erro": "Leitura inválida.", "detalhes": detalhes}), 400
 
         tabela = criar_features(pd.DataFrame([v.model_dump() for v in validadas]))[FEATURES]
@@ -70,6 +84,6 @@ def create_app(caminho_modelo: str | Path | None = None) -> Flask:
             }
             for p in probabilidades
         ]
-        return jsonify(resultados if isinstance(corpo, list) else resultados[0])
+        return jsonify(resultados if e_lote else resultados[0])
 
     return app

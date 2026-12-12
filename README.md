@@ -69,6 +69,7 @@ curl -X POST localhost:5000/prever -H "Content-Type: application/json" -d '{
 ```
 
 - `POST /prever` aceita uma leitura ou uma lista de leituras, e valida tipos e faixas com Pydantic (erros de leitura voltam como 400)
+- Em lote (até 1000 leituras), o erro aponta qual leitura falhou, ex.: `"campo": "1.torque_nm"`; lista vazia ou corpo que não é JSON também voltam como 400
 - `GET /modelo` informa qual modelo está em uso, o limiar e as métricas de teste
 
 **Com Docker** (o modelo é treinado no build):
