@@ -8,6 +8,7 @@ import joblib
 import pandas as pd
 from flask import Flask, jsonify, request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from werkzeug.exceptions import HTTPException
 
 from falhas.dados import FEATURES, criar_features
 from falhas.modelo import nivel_de_risco
@@ -33,6 +34,11 @@ def create_app(caminho_modelo: str | Path | None = None) -> Flask:
     app = Flask(__name__)
     pacote = joblib.load(caminho_modelo or os.environ.get("MODELO", MODELO_PADRAO))
     pipeline, limiar = pacote["pipeline"], pacote["limiar"]
+
+    @app.errorhandler(HTTPException)
+    def erro_http(erro: HTTPException):
+        """Responde erros HTTP (404, 405...) em JSON, no mesmo formato do /prever, em vez da página HTML."""
+        return jsonify({"erro": erro.description}), erro.code
 
     @app.get("/health")
     def health():

@@ -91,3 +91,19 @@ def test_lote_acima_do_limite_retorna_413(client):
     resposta = client.post("/prever", json=[NORMAL] * (MAX_LEITURAS + 1))
 
     assert resposta.status_code == 413
+
+
+def test_rota_inexistente_responde_json_404(client):
+    resposta = client.get("/nao-existe")
+
+    assert resposta.status_code == 404
+    assert resposta.is_json
+    assert "erro" in resposta.get_json()
+
+
+def test_metodo_errado_responde_json_405(client):
+    resposta = client.get("/prever")
+
+    assert resposta.status_code == 405
+    assert resposta.is_json
+    assert "erro" in resposta.get_json()
