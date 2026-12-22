@@ -1,6 +1,7 @@
 """Leitura do dataset AI4I 2020 e criação das features."""
 
 import math
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -22,27 +23,32 @@ COLUNAS = {
 COLUNAS_DESCARTADAS = ["UDI", "Product ID", "TWF", "HDF", "PWF", "OSF", "RNF"]
 
 CATEGORICAS = ["tipo"]
-NUMERICAS = [
-    "temp_ar_k",
-    "temp_processo_k",
-    "rotacao_rpm",
-    "torque_nm",
-    "desgaste_min",
-    "delta_temp_k",
-    "potencia_w",
-    "esforco_ferramenta",
-]
+# Leituras brutas dos sensores, necessárias para calcular as features físicas
+SENSORES = ["temp_ar_k", "temp_processo_k", "rotacao_rpm", "torque_nm", "desgaste_min"]
+NUMERICAS = [*SENSORES, "delta_temp_k", "potencia_w", "esforco_ferramenta"]
 FEATURES = CATEGORICAS + NUMERICAS
 ALVO = "falha"
+TIPOS_VALIDOS = {"L", "M", "H"}
+
+
+def _exigir_colunas(df: pd.DataFrame, colunas: Iterable[str], origem: str) -> None:
+    """Falha com uma mensagem clara (em vez de um KeyError solto) se faltar alguma coluna."""
+    faltando = [c for c in colunas if c not in df.columns]
+    if faltando:
+        raise ValueError(f"{origem}: coluna(s) obrigatória(s) ausente(s): {', '.join(faltando)}")
 
 
 def criar_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Features inspiradas nos mecanismos físicos de falha da máquina.
+    """Devolve uma cópia de ``df`` com as features inspiradas nos mecanismos físicos de falha.
 
     - delta_temp_k: dissipação de calor ruim quando processo e ambiente ficam próximos
     - potencia_w: potência mecânica = torque x velocidade angular (falha com potência muito baixa ou alta)
     - esforco_ferramenta: desgaste x torque (sobrecarga da ferramenta)
+
+    Raises:
+        ValueError: se faltar alguma das leituras de sensores em ``SENSORES``.
     """
+    _exigir_colunas(df, SENSORES, "criar_features")
     df = df.copy()
     df["delta_temp_k"] = df["temp_processo_k"] - df["temp_ar_k"]
     df["potencia_w"] = df["torque_nm"] * df["rotacao_rpm"] * 2 * math.pi / 60
@@ -51,5 +57,29 @@ def criar_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def carregar(caminho: Path | str = ARQUIVO_PADRAO) -> pd.DataFrame:
-    df = pd.read_csv(caminho).drop(columns=COLUNAS_DESCARTADAS).rename(columns=COLUNAS)
-    return criar_features(df)[FEATURES + [ALVO]]
+    """Lê o CSV no formato original do AI4I 2020 e devolve ``FEATURES + [ALVO]``.
+
+    Remove as colunas de vazamento e os identificadores, renomeia para nomes em português
+    e calcula as features físicas.
+
+    Raises:
+        FileNotFoundError: se o arquivo não existir.
+        ValueError: se o CSV não tiver as colunas esperadas, tiver valores ausentes
+            ou um ``Type`` diferente de L, M e H.
+    """
+    caminho = Path(caminho)
+    if not caminho.is_file():
+        raise FileNotFoundError(f"Dataset não encontrado: {caminho}")
+
+    bruto = pd.read_csv(caminho)
+    _exigir_colunas(bruto, COLUNAS, str(caminho))
+    df = bruto.drop(columns=COLUNAS_DESCARTADAS, errors="ignore").rename(columns=COLUNAS)
+    df = criar_features(df)[FEATURES + [ALVO]]
+
+    if df.isna().any().any():
+        colunas = ", ".join(df.columns[df.isna().any()])
+        raise ValueError(f"{caminho}: valores ausentes nas colunas {colunas}")
+    tipos_invalidos = set(df["tipo"].unique()) - TIPOS_VALIDOS
+    if tipos_invalidos:
+        raise ValueError(f"{caminho}: tipo(s) de produto inválido(s): {sorted(map(str, tipos_invalidos))}")
+    return df

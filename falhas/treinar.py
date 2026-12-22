@@ -2,15 +2,16 @@
 
 import argparse
 import json
-from datetime import UTC, datetime
+import logging
+import sys
 from pathlib import Path
+from typing import Any
 
 import joblib
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import sklearn  # noqa: E402
 from sklearn.inspection import permutation_importance  # noqa: E402
 from sklearn.metrics import PrecisionRecallDisplay  # noqa: E402
 
@@ -18,8 +19,22 @@ from falhas import dados, modelo  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 
+log = logging.getLogger("falhas.treinar")
+
+
+def montar_relatorio(resultado: modelo.Resultado) -> dict[str, Any]:
+    """Conteúdo do metricas.json: modelo escolhido, limiar, comparação na validação cruzada e teste."""
+    return {
+        "modelo_escolhido": resultado.nome,
+        "limiar": resultado.limiar,
+        "prevalencia_falhas": resultado.prevalencia,
+        "validacao_cruzada_treino": resultado.comparacao,
+        "teste": resultado.teste,
+    }
+
 
 def salvar_graficos(resultado: modelo.Resultado, pasta: Path) -> None:
+    """Gera a curva precisão-recall, a matriz de confusão e a importância por permutação (PNG)."""
     pasta.mkdir(parents=True, exist_ok=True)
     prob = resultado.modelo.predict_proba(resultado.x_teste)[:, 1]
 
@@ -77,47 +92,63 @@ def salvar_graficos(resultado: modelo.Resultado, pasta: Path) -> None:
     plt.close(fig)
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
+    """Treina, salva o pacote do modelo e o relatório. Devolve o código de saída do processo."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dados", default=str(dados.ARQUIVO_PADRAO))
-    parser.add_argument("--modelo", default=str(RAIZ / "modelos" / "modelo.joblib"))
-    parser.add_argument("--relatorio", default=str(RAIZ / "relatorio"))
-    parser.add_argument("--sem-graficos", action="store_true")
+    parser.add_argument("--dados", default=str(dados.ARQUIVO_PADRAO), help="CSV no formato do AI4I 2020")
+    parser.add_argument("--modelo", default=str(RAIZ / "modelos" / "modelo.joblib"), help="saída .joblib")
+    parser.add_argument("--relatorio", default=str(RAIZ / "relatorio"), help="pasta do metricas.json e PNGs")
+    parser.add_argument("--dobras", type=int, default=5, help="dobras da validação cruzada (padrão 5)")
+    parser.add_argument("--sem-graficos", action="store_true", help="não gera os gráficos (mais rápido)")
+    parser.add_argument("-q", "--quieto", action="store_true", help="mostra só avisos e erros no log")
     args = parser.parse_args(argv)
 
-    resultado = modelo.treinar(dados.carregar(args.dados))
+    logging.basicConfig(
+        level=logging.WARNING if args.quieto else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    try:
+        tabela = dados.carregar(args.dados)
+        log.info(
+            "%d leituras carregadas de %s (%.2f%% de falhas)",
+            len(tabela),
+            args.dados,
+            100 * tabela[dados.ALVO].mean(),
+        )
+        log.info(
+            "Comparando %d modelos em validação cruzada de %d dobras...",
+            len(modelo.candidatos()),
+            args.dobras,
+        )
+        resultado = modelo.treinar(tabela, dobras=args.dobras)
+    except (FileNotFoundError, ValueError) as erro:
+        log.error("%s", erro)
+        return 1
+    log.info(
+        "Escolhido: %s (limiar %.4f, PR-AUC de teste %.3f)",
+        resultado.nome,
+        resultado.limiar,
+        resultado.teste["pr_auc"],
+    )
 
     caminho_modelo = Path(args.modelo)
     caminho_modelo.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(
-        {
-            "pipeline": resultado.modelo,
-            "limiar": resultado.limiar,
-            "nome": resultado.nome,
-            "features": dados.FEATURES,
-            "sklearn": sklearn.__version__,
-            "treinado_em": datetime.now(UTC).isoformat(timespec="seconds"),
-            "teste": resultado.teste,
-        },
-        caminho_modelo,
-    )
+    joblib.dump(modelo.empacotar(resultado), caminho_modelo)
+    log.info("Modelo salvo em %s", caminho_modelo)
 
     pasta = Path(args.relatorio)
     pasta.mkdir(parents=True, exist_ok=True)
-    relatorio = {
-        "modelo_escolhido": resultado.nome,
-        "limiar": resultado.limiar,
-        "prevalencia_falhas": resultado.prevalencia,
-        "validacao_cruzada_treino": resultado.comparacao,
-        "teste": resultado.teste,
-    }
+    relatorio = montar_relatorio(resultado)
     (pasta / "metricas.json").write_text(json.dumps(relatorio, indent=2, ensure_ascii=False) + "\n", "utf-8")
     if not args.sem_graficos:
         salvar_graficos(resultado, pasta)
+    log.info("Relatório salvo em %s", pasta)
 
     print(json.dumps(relatorio, indent=2, ensure_ascii=False))
-    print(f"\nModelo salvo em {caminho_modelo}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

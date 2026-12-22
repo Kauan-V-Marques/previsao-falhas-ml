@@ -107,3 +107,85 @@ def test_metodo_errado_responde_json_405(client):
     assert resposta.status_code == 405
     assert resposta.is_json
     assert "erro" in resposta.get_json()
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [("torque_nm", True), ("torque_nm", "68"), ("desgaste_min", None), ("rotacao_rpm", 0)],
+)
+def test_recusa_tipos_errados_em_vez_de_converter(client, campo, valor):
+    # Sem modo estrito, `true` viraria torque 1.0 e "68" viraria 68.0 sem ninguém perceber
+    resposta = client.post("/prever", json={**SOBRECARGA, campo: valor})
+
+    assert resposta.status_code == 400
+    assert [d["campo"] for d in resposta.get_json()["detalhes"]] == [campo]
+
+
+def test_aceita_numeros_inteiros(client):
+    resposta = client.post("/prever", json={**NORMAL, "temp_ar_k": 298, "rotacao_rpm": 1551})
+
+    assert resposta.status_code == 200
+
+
+def test_recusa_nan_e_infinito(client):
+    corpo = (
+        '{"tipo": "M", "temp_ar_k": NaN, "temp_processo_k": 308.6, "rotacao_rpm": 1551, '
+        '"torque_nm": Infinity, "desgaste_min": 0}'
+    )
+    resposta = client.post("/prever", data=corpo, content_type="application/json")
+
+    assert resposta.status_code == 400
+    assert {d["campo"] for d in resposta.get_json()["detalhes"]} == {"temp_ar_k", "torque_nm"}
+
+
+def test_recusa_campo_desconhecido_e_campo_faltando(client):
+    sem_torque = {k: v for k, v in NORMAL.items() if k != "torque_nm"}
+    resposta = client.post("/prever", json={**sem_torque, "umidade": 40})
+
+    assert resposta.status_code == 400
+    assert {d["campo"] for d in resposta.get_json()["detalhes"]} == {"torque_nm", "umidade"}
+
+
+def test_lista_com_item_que_nao_e_objeto(client):
+    resposta = client.post("/prever", json=[NORMAL, 42])
+
+    assert resposta.status_code == 400
+    assert resposta.get_json()["detalhes"][0]["campo"].startswith("1")
+
+
+def test_probabilidade_e_coerente_com_o_limiar(client):
+    limiar = client.get("/modelo").get_json()["limiar"]
+    for resultado in client.post("/prever", json=[NORMAL, SOBRECARGA]).get_json():
+        assert 0 <= resultado["probabilidade_falha"] <= 1
+        assert resultado["falha_prevista"] == (resultado["probabilidade_falha"] >= limiar)
+
+
+def test_health_e_features_do_modelo(client):
+    from falhas.dados import FEATURES
+
+    assert client.get("/health").get_json() == {"status": "ok"}
+    assert client.get("/modelo").get_json()["features"] == FEATURES
+
+
+def test_modelo_inexistente_gera_erro_com_dica(tmp_path):
+    with pytest.raises(FileNotFoundError, match="falhas.treinar"):
+        create_app(tmp_path / "nao-existe.joblib")
+
+
+def test_modelo_da_variavel_de_ambiente(caminho_modelo, monkeypatch):
+    monkeypatch.setenv("MODELO", str(caminho_modelo))
+
+    assert create_app().test_client().get("/health").status_code == 200
+
+
+def test_pacote_incompativel_e_recusado(caminho_modelo, tmp_path):
+    import joblib
+
+    pacote = joblib.load(caminho_modelo)
+    joblib.dump({"pipeline": pacote["pipeline"]}, tmp_path / "incompleto.joblib")
+    joblib.dump({**pacote, "features": ["tipo", "torque_nm"]}, tmp_path / "outras.joblib")
+
+    with pytest.raises(ValueError, match="pacote de modelo válido"):
+        create_app(tmp_path / "incompleto.joblib")
+    with pytest.raises(ValueError, match="outras features"):
+        create_app(tmp_path / "outras.joblib")

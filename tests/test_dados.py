@@ -58,3 +58,47 @@ def test_criar_features_nao_altera_a_tabela_original():
 
 def test_sem_valores_ausentes(tabela):
     assert not tabela.isna().any().any()
+
+
+def test_criar_features_sem_coluna_de_sensor_gera_erro_claro():
+    leitura = pd.DataFrame([{"temp_ar_k": 300.0, "temp_processo_k": 310.0, "rotacao_rpm": 1500}])
+
+    with pytest.raises(ValueError, match="torque_nm, desgaste_min"):
+        dados.criar_features(leitura)
+
+
+def test_carregar_arquivo_inexistente(tmp_path):
+    with pytest.raises(FileNotFoundError, match="não encontrado"):
+        dados.carregar(tmp_path / "nao-existe.csv")
+
+
+def test_carregar_csv_sem_colunas_esperadas(tmp_path):
+    caminho = tmp_path / "errado.csv"
+    caminho.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Machine failure"):
+        dados.carregar(caminho)
+
+
+def test_carregar_recusa_valores_ausentes_e_tipo_invalido(tmp_path):
+    bruto = pd.read_csv(dados.ARQUIVO_PADRAO).head(20)
+
+    com_ausente = bruto.copy()
+    com_ausente.loc[3, "Torque [Nm]"] = None
+    com_ausente.to_csv(tmp_path / "ausente.csv", index=False)
+    with pytest.raises(ValueError, match="ausentes.*torque_nm"):
+        dados.carregar(tmp_path / "ausente.csv")
+
+    tipo_errado = bruto.copy()
+    tipo_errado.loc[0, "Type"] = "X"
+    tipo_errado.to_csv(tmp_path / "tipo.csv", index=False)
+    with pytest.raises(ValueError, match="tipo"):
+        dados.carregar(tmp_path / "tipo.csv")
+
+
+def test_carregar_funciona_sem_as_colunas_de_vazamento(tmp_path):
+    # Um CSV "limpo", sem TWF/HDF/... nem identificadores, também deve ser aceito
+    bruto = pd.read_csv(dados.ARQUIVO_PADRAO).head(50).drop(columns=dados.COLUNAS_DESCARTADAS)
+    bruto.to_csv(tmp_path / "limpo.csv", index=False)
+
+    assert list(dados.carregar(tmp_path / "limpo.csv").columns) == dados.FEATURES + [dados.ALVO]
