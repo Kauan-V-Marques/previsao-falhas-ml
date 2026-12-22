@@ -105,6 +105,18 @@ jobs:
             -d @exemplos/leitura.json | tee explicacao.json
           grep -q '"contribuicoes"' explicacao.json
 
+      - name: Container honors the PORT variable (as on Render)
+        run: |
+          docker run -d --name api-port -e PORT=9000 -e WEB_CONCURRENCY=1 -p 9000:9000 previsao-falhas
+          for i in $(seq 1 30); do
+            curl -fsS localhost:9000/health && break
+            sleep 1
+          done
+          curl -fsS -X POST localhost:9000/prever -H "Content-Type: application/json" \
+            -d @exemplos/leitura.json | grep -q '"falha_prevista"'
+
       - name: Container logs
         if: always()
-        run: docker logs api || true
+        run: |
+          docker logs api || true
+          docker logs api-port || true

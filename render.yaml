@@ -1,0 +1,17 @@
+# Render Blueprint: Render dashboard -> New -> Blueprint -> pick this repository -> Deploy.
+# Builds the Dockerfile (which trains the model during the build) and serves the API with gunicorn.
+services:
+  - type: web
+    name: previsao-falhas-ml
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # The free plan has 512 MB of RAM. Each gunicorn worker loads its own copy of
+      # pandas, scikit-learn and the model, so one worker keeps a comfortable margin.
+      - key: WEB_CONCURRENCY
+        value: "1"
