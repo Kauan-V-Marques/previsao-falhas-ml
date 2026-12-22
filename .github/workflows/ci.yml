@@ -4,34 +4,83 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install ruff
+        run: pip install "ruff>=0.8"
+      - name: Lint and format check
+        run: |
+          ruff check --output-format=github .
+          ruff format --check .
+
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Instalar
+      - name: Install
         run: pip install -e ".[dev]"
 
-      - name: Lint e formatacao (ruff)
-        run: |
-          ruff check .
-          ruff format --check .
+      - name: Tests with coverage
+        run: pytest -v --cov --cov-report=term-missing --cov-report=xml
 
-      - name: Testes
-        run: pytest -v
+      - name: Upload coverage report
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
 
-      - name: Treino completo
-        run: python -m falhas.treinar --sem-graficos --relatorio relatorio-ci
+      - name: Full training run
+        if: matrix.python-version == '3.12'
+        run: python -m falhas.treinar --sem-graficos --relatorio relatorio-ci --modelo modelos/ci.joblib
+
+      - name: Score the sample CSV with the trained model
+        if: matrix.python-version == '3.12'
+        run: python -m falhas.prever exemplos/leituras.csv --modelo modelos/ci.joblib
 
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build da imagem (treina o modelo)
+
+      - name: Build the image (trains the model)
         run: docker build -t previsao-falhas .
+
+      - name: Smoke test the running container
+        run: |
+          docker run -d --name api -p 8000:8000 previsao-falhas
+          for i in $(seq 1 30); do
+            curl -fsS localhost:8000/health && break
+            sleep 1
+          done
+          curl -fsS -X POST localhost:8000/prever -H "Content-Type: application/json" \
+            -d @exemplos/leitura.json | tee resposta.json
+          grep -q '"falha_prevista"' resposta.json
+
+      - name: Container logs
+        if: always()
+        run: docker logs api || true

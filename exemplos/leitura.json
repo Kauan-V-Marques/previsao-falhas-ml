@@ -1,0 +1,8 @@
+{
+  "tipo": "L",
+  "temp_ar_k": 300.5,
+  "temp_processo_k": 310.2,
+  "rotacao_rpm": 1300,
+  "torque_nm": 68.0,
+  "desgaste_min": 215
+}
