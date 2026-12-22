@@ -56,6 +56,21 @@ def criar_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+MODOS_DE_FALHA = ["TWF", "HDF", "PWF", "OSF", "RNF"]
+
+
+def carregar_modos_de_falha(caminho: Path | str = ARQUIVO_PADRAO) -> pd.DataFrame | None:
+    """Failure-mode flags (TWF, HDF, PWF, OSF, RNF) with the same index as ``carregar``.
+
+    They are leakage as model inputs, but useful after training to see which failure causes the model
+    catches. Returns None when the CSV doesn't have them (e.g. a dataset with only the target).
+    """
+    bruto = pd.read_csv(caminho)
+    if not set(MODOS_DE_FALHA) <= set(bruto.columns):
+        return None
+    return bruto[MODOS_DE_FALHA].astype(int)
+
+
 def carregar(caminho: Path | str = ARQUIVO_PADRAO) -> pd.DataFrame:
     """Lê o CSV no formato original do AI4I 2020 e devolve ``FEATURES + [ALVO]``.
 

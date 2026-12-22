@@ -29,5 +29,362 @@
       "fn": 10,
       "vn": 1926
     }
+  },
+  "avaliacao": {
+    "calibracao": {
+      "brier": 0.0089,
+      "brier_referencia": 0.0328,
+      "ece": 0.0123,
+      "faixas": [
+        {
+          "probabilidade_media": 0.0058,
+          "taxa_observada": 0.0032,
+          "operacoes": 1852
+        },
+        {
+          "probabilidade_media": 0.1425,
+          "taxa_observada": 0.05,
+          "operacoes": 60
+        },
+        {
+          "probabilidade_media": 0.2348,
+          "taxa_observada": 0.05,
+          "operacoes": 20
+        },
+        {
+          "probabilidade_media": 0.3649,
+          "taxa_observada": 0.1429,
+          "operacoes": 7
+        },
+        {
+          "probabilidade_media": 0.4454,
+          "taxa_observada": 0.5,
+          "operacoes": 4
+        },
+        {
+          "probabilidade_media": 0.557,
+          "taxa_observada": 1.0,
+          "operacoes": 4
+        },
+        {
+          "probabilidade_media": 0.6441,
+          "taxa_observada": 1.0,
+          "operacoes": 7
+        },
+        {
+          "probabilidade_media": 0.7498,
+          "taxa_observada": 1.0,
+          "operacoes": 11
+        },
+        {
+          "probabilidade_media": 0.8444,
+          "taxa_observada": 0.8947,
+          "operacoes": 19
+        },
+        {
+          "probabilidade_media": 0.9447,
+          "taxa_observada": 1.0,
+          "operacoes": 16
+        }
+      ]
+    },
+    "custo": {
+      "custo_fn": 10.0,
+      "custo_fp": 1.0,
+      "limiar_em_uso": 0.3765,
+      "custo_por_1000_operacoes": 53.0,
+      "limiar_otimo_custo": 0.3765,
+      "custo_otimo_por_1000_operacoes": 53.0,
+      "custo_sem_modelo_por_1000_operacoes": 340.0,
+      "custo_inspecionar_tudo_por_1000_operacoes": 966.0,
+      "economia_vs_melhor_politica_sem_modelo_pct": 84.4
+    },
+    "varredura_limiares": [
+      {
+        "limiar": 0.05,
+        "precisao": 0.3092,
+        "recall": 0.9412,
+        "alarmes_por_1000": 103.5,
+        "falhas_perdidas": 4,
+        "alarmes_falsos": 143,
+        "custo_por_1000_operacoes": 91.5
+      },
+      {
+        "limiar": 0.1,
+        "precisao": 0.4189,
+        "recall": 0.9118,
+        "alarmes_por_1000": 74.0,
+        "falhas_perdidas": 6,
+        "alarmes_falsos": 86,
+        "custo_por_1000_operacoes": 73.0
+      },
+      {
+        "limiar": 0.15,
+        "precisao": 0.5446,
+        "recall": 0.8971,
+        "alarmes_por_1000": 56.0,
+        "falhas_perdidas": 7,
+        "alarmes_falsos": 51,
+        "custo_por_1000_operacoes": 60.5
+      },
+      {
+        "limiar": 0.2,
+        "precisao": 0.6705,
+        "recall": 0.8676,
+        "alarmes_por_1000": 44.0,
+        "falhas_perdidas": 9,
+        "alarmes_falsos": 29,
+        "custo_por_1000_operacoes": 59.5
+      },
+      {
+        "limiar": 0.25,
+        "precisao": 0.7733,
+        "recall": 0.8529,
+        "alarmes_por_1000": 37.5,
+        "falhas_perdidas": 10,
+        "alarmes_falsos": 17,
+        "custo_por_1000_operacoes": 58.5
+      },
+      {
+        "limiar": 0.3,
+        "precisao": 0.8529,
+        "recall": 0.8529,
+        "alarmes_por_1000": 34.0,
+        "falhas_perdidas": 10,
+        "alarmes_falsos": 10,
+        "custo_por_1000_operacoes": 55.0
+      },
+      {
+        "limiar": 0.35,
+        "precisao": 0.8788,
+        "recall": 0.8529,
+        "alarmes_por_1000": 33.0,
+        "falhas_perdidas": 10,
+        "alarmes_falsos": 8,
+        "custo_por_1000_operacoes": 54.0
+      },
+      {
+        "limiar": 0.4,
+        "precisao": 0.9344,
+        "recall": 0.8382,
+        "alarmes_por_1000": 30.5,
+        "falhas_perdidas": 11,
+        "alarmes_falsos": 4,
+        "custo_por_1000_operacoes": 57.0
+      },
+      {
+        "limiar": 0.45,
+        "precisao": 0.9492,
+        "recall": 0.8235,
+        "alarmes_por_1000": 29.5,
+        "falhas_perdidas": 12,
+        "alarmes_falsos": 3,
+        "custo_por_1000_operacoes": 61.5
+      },
+      {
+        "limiar": 0.5,
+        "precisao": 0.9649,
+        "recall": 0.8088,
+        "alarmes_por_1000": 28.5,
+        "falhas_perdidas": 13,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 66.0
+      },
+      {
+        "limiar": 0.55,
+        "precisao": 0.9643,
+        "recall": 0.7941,
+        "alarmes_por_1000": 28.0,
+        "falhas_perdidas": 14,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 71.0
+      },
+      {
+        "limiar": 0.6,
+        "precisao": 0.9623,
+        "recall": 0.75,
+        "alarmes_por_1000": 26.5,
+        "falhas_perdidas": 17,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 86.0
+      },
+      {
+        "limiar": 0.65,
+        "precisao": 0.9592,
+        "recall": 0.6912,
+        "alarmes_por_1000": 24.5,
+        "falhas_perdidas": 21,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 106.0
+      },
+      {
+        "limiar": 0.7,
+        "precisao": 0.9565,
+        "recall": 0.6471,
+        "alarmes_por_1000": 23.0,
+        "falhas_perdidas": 24,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 121.0
+      },
+      {
+        "limiar": 0.75,
+        "precisao": 0.9512,
+        "recall": 0.5735,
+        "alarmes_por_1000": 20.5,
+        "falhas_perdidas": 29,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 146.0
+      },
+      {
+        "limiar": 0.8,
+        "precisao": 0.9429,
+        "recall": 0.4853,
+        "alarmes_por_1000": 17.5,
+        "falhas_perdidas": 35,
+        "alarmes_falsos": 2,
+        "custo_por_1000_operacoes": 176.0
+      },
+      {
+        "limiar": 0.85,
+        "precisao": 0.9565,
+        "recall": 0.3235,
+        "alarmes_por_1000": 11.5,
+        "falhas_perdidas": 46,
+        "alarmes_falsos": 1,
+        "custo_por_1000_operacoes": 230.5
+      },
+      {
+        "limiar": 0.9,
+        "precisao": 1.0,
+        "recall": 0.2353,
+        "alarmes_por_1000": 8.0,
+        "falhas_perdidas": 52,
+        "alarmes_falsos": 0,
+        "custo_por_1000_operacoes": 260.0
+      },
+      {
+        "limiar": 0.95,
+        "precisao": 1.0,
+        "recall": 0.1176,
+        "alarmes_por_1000": 4.0,
+        "falhas_perdidas": 60,
+        "alarmes_falsos": 0,
+        "custo_por_1000_operacoes": 300.0
+      }
+    ],
+    "por_tipo_de_produto": {
+      "H": {
+        "operacoes": 214,
+        "falhas": 5,
+        "taxa_falhas": 0.0234,
+        "recall": 1.0,
+        "precisao": 0.8333,
+        "alarmes_falsos": 1
+      },
+      "L": {
+        "operacoes": 1170,
+        "falhas": 38,
+        "taxa_falhas": 0.0325,
+        "recall": 0.8421,
+        "precisao": 0.9143,
+        "alarmes_falsos": 3
+      },
+      "M": {
+        "operacoes": 616,
+        "falhas": 25,
+        "taxa_falhas": 0.0406,
+        "recall": 0.84,
+        "precisao": 0.913,
+        "alarmes_falsos": 2
+      }
+    },
+    "importancia_permutacao": {
+      "rotacao_rpm": {
+        "media": 0.3689,
+        "desvio": 0.0238
+      },
+      "delta_temp_k": {
+        "media": 0.2506,
+        "desvio": 0.0237
+      },
+      "esforco_ferramenta": {
+        "media": 0.1411,
+        "desvio": 0.0112
+      },
+      "potencia_w": {
+        "media": 0.0876,
+        "desvio": 0.0105
+      },
+      "tipo": {
+        "media": 0.0441,
+        "desvio": 0.019
+      },
+      "desgaste_min": {
+        "media": 0.0369,
+        "desvio": 0.0058
+      },
+      "torque_nm": {
+        "media": 0.0335,
+        "desvio": 0.0082
+      },
+      "temp_processo_k": {
+        "media": -0.011,
+        "desvio": 0.0055
+      },
+      "temp_ar_k": {
+        "media": -0.0137,
+        "desvio": 0.0093
+      }
+    },
+    "intervalos_95": {
+      "precisao": {
+        "inferior": 0.8308,
+        "superior": 0.9697
+      },
+      "recall": {
+        "inferior": 0.7571,
+        "superior": 0.9286
+      },
+      "f2": {
+        "inferior": 0.7794,
+        "superior": 0.9302
+      },
+      "pr_auc": {
+        "inferior": 0.798,
+        "superior": 0.9401
+      }
+    },
+    "modos_de_falha": {
+      "TWF": {
+        "descricao": "tool wear",
+        "falhas": 10,
+        "detectadas": 2,
+        "recall": 0.2
+      },
+      "HDF": {
+        "descricao": "heat dissipation",
+        "falhas": 29,
+        "detectadas": 29,
+        "recall": 1.0
+      },
+      "PWF": {
+        "descricao": "power",
+        "falhas": 13,
+        "detectadas": 13,
+        "recall": 1.0
+      },
+      "OSF": {
+        "descricao": "overstrain",
+        "falhas": 16,
+        "detectadas": 16,
+        "recall": 1.0
+      },
+      "RNF": {
+        "descricao": "random",
+        "falhas": 4,
+        "detectadas": 0,
+        "recall": 0.0
+      }
+    }
   }
 }

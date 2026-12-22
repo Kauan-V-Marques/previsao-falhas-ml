@@ -18,12 +18,17 @@ the trained model, with tests, CI and a Docker image.
 
 On the held-out test set (2,000 operations the model never saw):
 
-| Metric | Value | |
-|---|---|---|
-| **Recall** | **85%** | caught 58 of the 68 failures |
-| **Precision** | **91%** | only 6 false alarms in 1,932 normal operations |
-| PR-AUC | 0.88 | a random guess would score 0.034 |
-| ROC-AUC | 0.98 | |
+| Metric | Value | 95% bootstrap CI | |
+|---|---|---|---|
+| **Recall** | **85%** | 76% – 93% | caught 58 of the 68 failures |
+| **Precision** | **91%** | 83% – 97% | only 6 false alarms in 1,932 normal operations |
+| PR-AUC | 0.88 | 0.80 – 0.94 | a random guess would score 0.034 |
+| ROC-AUC | 0.98 | | |
+
+With a missed failure assumed to cost 10x a false alarm, the model costs **53 per 1,000 operations**
+against 340 for "run to failure" and 966 for "inspect everything": an **84% cost reduction** over the best
+policy without a model. The full picture, including where the model does *not* work, is in the
+[**model card**](relatorio/model_card.md).
 
 | Confusion matrix | Feature importance |
 |---|---|
@@ -31,6 +36,36 @@ On the held-out test set (2,000 operations the model never saw):
 
 Full metrics are in [`relatorio/metricas.json`](relatorio/metricas.json) and the step-by-step analysis is
 in the notebook [`notebooks/analise.ipynb`](notebooks/analise.ipynb) (written in Portuguese).
+
+## Model evaluation
+
+A single score hides a lot, so every training run also evaluates the model on the test set
+([`falhas/avaliacao.py`](falhas/avaliacao.py)) and writes the results to `metricas.json` (key `avaliacao`),
+to the charts below and to an auto-generated [model card](relatorio/model_card.md):
+
+| Cost of each threshold | Calibration |
+|---|---|
+| ![Cost curve](relatorio/curva_custo.png) | ![Calibration](relatorio/calibracao.png) |
+| **Recall by failure cause** | **Partial dependence** |
+| ![Failure modes](relatorio/modos_de_falha.png) | ![Partial dependence](relatorio/dependencia_parcial.png) |
+
+- **Cost-based decisions.** Relative costs of a missed failure and a false alarm (`--custo-fn`,
+  `--custo-fp`) turn the confusion matrix into money. The cost-optimal threshold is tuned on the
+  **out-of-fold** training predictions, never on the test set; it lands at 0.38, the same place as the F2
+  threshold, so both criteria agree. A threshold sweep (precision, recall, alarms and cost per 1,000
+  operations from 0.05 to 0.95) gives operations a menu of operating points.
+- **Uncertainty.** With only 68 failures in the test set, one failure moves recall by 1.5 points, so the
+  metrics come with 95% bootstrap confidence intervals.
+- **Calibration.** Brier score 0.009 against 0.033 for always predicting the failure rate, expected
+  calibration error 0.012: the probabilities are usable as risk scores.
+- **Which failures it catches.** The failure-type columns are leakage as inputs, but after training they
+  show *what* the model learned: **100%** of heat dissipation, power and overstrain failures, but only
+  **2 of 10 tool-wear failures** and none of the random ones (unpredictable by design). Tool wear is the
+  model's blind spot, and the place to invest next (e.g. wear-rate features or a dedicated rule).
+- **Slices.** Recall is 84%-100% across product types L, M and H, with no group left behind.
+- **Explainability.** Permutation importance and partial dependence show the physics: the failure risk
+  jumps when the spindle speed drops below ~1,380 rpm and when the process-air temperature gap falls
+  below ~8.6 K, exactly the heat-dissipation mechanism of the dataset.
 
 ## Architecture
 
@@ -40,7 +75,8 @@ flowchart LR
     dados --> modelo["falhas.modelo<br/>3 candidates x 5-fold CV<br/>pick by PR-AUC, F2 threshold"]
     modelo --> treinar["falhas.treinar<br/>(CLI)"]
     treinar --> pkg[(modelos/modelo.joblib<br/>pipeline + threshold + metadata)]
-    treinar --> rel[(relatorio/<br/>metricas.json + charts)]
+    treinar --> aval["falhas.avaliacao<br/>cost, calibration, bootstrap CIs,<br/>slices, failure modes"]
+    aval --> rel[(relatorio/<br/>metricas.json, charts,<br/>model_card.md)]
     pkg --> api["falhas.api<br/>Flask + Pydantic"]
     pkg --> prever["falhas.prever<br/>batch CSV scoring"]
     client([HTTP client]) -->|POST /prever| api
@@ -77,7 +113,8 @@ precision-recall curve).
 
 **5. Decision threshold driven by cost.** Missing a failure (unplanned downtime) costs more than a false
 alarm (an inspection). Instead of the default 0.5, the threshold maximizes **F2**, which weights recall
-twice as much as precision. It landed at 0.38.
+twice as much as precision. It landed at 0.38, and an explicit cost analysis (missed failure = 10x false
+alarm) confirms it.
 
 ## How to run
 
@@ -85,7 +122,8 @@ twice as much as precision. It landed at 0.38.
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
-python -m falhas.treinar          # train, save the model and regenerate relatorio/
+python -m falhas.treinar          # train, save the model and regenerate relatorio/ (+ model card)
+python -m falhas.treinar --custo-fn 25 --custo-fp 2   # evaluate with your own failure/alarm costs
 flask --app falhas.api run        # API at http://localhost:5000
 ```
 
@@ -146,14 +184,16 @@ pytest                     # or: make test
 pytest --cov               # with coverage
 ```
 
-The 64 tests check:
+The 84 tests check:
 
 - no leakage columns reach the model, and the physics features are computed correctly
 - data loading errors (missing file, missing columns, missing values, invalid product type)
 - threshold selection on known cases, metric edge cases and input validation of the metric functions
 - that training is reproducible and the model is far better than chance
 - the API responses, including every validation rule and model-package compatibility checks
-- end-to-end runs of the training CLI and the batch-scoring CLI
+- the evaluation suite on hand-computed cases: calibration (ECE), cost and cost-optimal threshold, threshold
+  sweep, bootstrap intervals, slices, recall by failure mode and the model card sections
+- end-to-end runs of the training CLI (with charts and custom costs) and the batch-scoring CLI
 
 GitHub Actions runs ruff (lint + format), the test suite with coverage on Python 3.11, 3.12 and 3.13, a full
 training run followed by batch scoring of the sample CSV, and builds the Docker image and smoke-tests the
@@ -166,11 +206,13 @@ dados/ai4i2020.csv        dataset (CC BY 4.0, credits in dados/LEIAME.md)
 exemplos/                 synthetic sample inputs for the API and the batch CLI
 falhas/dados.py           loading, validation, cleaning and physics features
 falhas/modelo.py          candidates, cross-validation, F2 threshold, metrics, model package
-falhas/treinar.py         training CLI: model .joblib, metricas.json and charts
+falhas/avaliacao.py       test-set evaluation: costs, calibration, bootstrap CIs, slices, failure modes
+falhas/cartao.py          model card generator (relatorio/model_card.md)
+falhas/treinar.py         training CLI: model .joblib, metricas.json, charts and model card
 falhas/api.py             Flask API with Pydantic validation
 falhas/prever.py          batch-scoring CLI for CSV files
 notebooks/analise.ipynb   commented EDA and modeling (generated by notebooks/gerar_notebook.py)
-relatorio/                metrics and charts of the current model
+relatorio/                metrics, charts and model card of the current model
 tests/                    pytest suite (data, model, API, CLIs)
 Dockerfile, Makefile      container image and developer shortcuts
 ```
@@ -192,7 +234,8 @@ license. The dataset is synthetic and reproduces real predictive maintenance dat
 Modelo de **manutenção preditiva** no dataset AI4I 2020: prevê, a partir dos sensores de uma fresadora,
 se a operação vai terminar em falha. Colunas de vazamento removidas, features físicas (potência, delta de
 temperatura, esforço da ferramenta), comparação de três modelos por PR-AUC em validação cruzada e limiar
-escolhido pelo F2. No teste: **85% de recall e 91% de precisão**. O modelo é servido por uma API Flask com
-validação Pydantic estrita e por uma linha de comando para avaliar CSVs em lote, com 64 testes, CI e Docker.
+escolhido pelo F2. No teste: **85% de recall e 91% de precisão**, com intervalos de confiança por bootstrap,
+análise de custo (84% mais barato que não ter modelo), calibração, recall por causa de falha e model card. O modelo é servido por uma API Flask com
+validação Pydantic estrita e por uma linha de comando para avaliar CSVs em lote, com 84 testes, CI e Docker.
 
 </details>

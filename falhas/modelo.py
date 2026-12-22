@@ -148,6 +148,10 @@ class Resultado:
     prevalencia: float
     x_teste: pd.DataFrame = field(repr=False)
     y_teste: pd.Series = field(repr=False)
+    # Out-of-fold probabilities of the chosen model on the training set: post-hoc decisions such as the
+    # cost-optimal threshold are tuned on these, never on the test set
+    y_validacao: np.ndarray | None = field(default=None, repr=False)
+    prob_validacao: np.ndarray | None = field(default=None, repr=False)
 
 
 def treinar(df: pd.DataFrame, dobras: int = 5) -> Resultado:
@@ -207,6 +211,8 @@ def treinar(df: pd.DataFrame, dobras: int = 5) -> Resultado:
         prevalencia=round(float(y.mean()), 4),
         x_teste=x_teste,
         y_teste=y_teste,
+        y_validacao=y_treino.to_numpy(),
+        prob_validacao=fora_da_amostra[nome],
     )
 
 
