@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 from pydantic import ValidationError
 
+from falhas import explicar
 from falhas.api import MODELO_PADRAO, Leitura, carregar_pacote, prever_leituras
 from falhas.dados import COLUNAS
 
@@ -55,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("entrada", type=Path, help="CSV com as leituras")
     parser.add_argument("-o", "--saida", type=Path, help="CSV de saída (padrão: imprime na tela)")
     parser.add_argument("--modelo", type=Path, default=MODELO_PADRAO, help="pacote .joblib do modelo")
+    parser.add_argument(
+        "--explicar",
+        action="store_true",
+        help="adiciona a coluna principais_fatores (entradas que mais pesaram em cada previsão)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -71,6 +77,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     resultados = pd.DataFrame(prever_leituras(pacote["pipeline"], pacote["limiar"], validas))
+    if args.explicar:
+        if "perfil_referencia" not in pacote:
+            log.error("%s não tem perfil de referência para explicar; treine de novo", args.modelo)
+            return 1
+        referencia = explicar.referencia_de_perfil(pacote["perfil_referencia"])
+        resultados["principais_fatores"] = [
+            explicar.resumo(explicar.explicar(pacote["pipeline"], leitura, referencia)) for leitura in validas
+        ]
     saida = pd.concat([df.reset_index(drop=True), resultados], axis=1)
     if args.saida:
         args.saida.parent.mkdir(parents=True, exist_ok=True)

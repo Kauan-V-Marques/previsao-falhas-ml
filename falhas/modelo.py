@@ -152,6 +152,8 @@ class Resultado:
     # cost-optimal threshold are tuned on these, never on the test set
     y_validacao: np.ndarray | None = field(default=None, repr=False)
     prob_validacao: np.ndarray | None = field(default=None, repr=False)
+    # Training features: the reference profile for drift monitoring and local explanations
+    x_treino: pd.DataFrame | None = field(default=None, repr=False)
 
 
 def treinar(df: pd.DataFrame, dobras: int = 5) -> Resultado:
@@ -213,6 +215,7 @@ def treinar(df: pd.DataFrame, dobras: int = 5) -> Resultado:
         y_teste=y_teste,
         y_validacao=y_treino.to_numpy(),
         prob_validacao=fora_da_amostra[nome],
+        x_treino=x_treino,
     )
 
 
@@ -220,8 +223,14 @@ def empacotar(resultado: Resultado, treinado_em: str | None = None) -> dict[str,
     """Monta o pacote salvo com joblib e lido pela API (pipeline + limiar + metadados).
 
     Guardar a lista de features e a versão do scikit-learn permite à API recusar um modelo
-    incompatível em vez de errar silenciosamente.
+    incompatível em vez de errar silenciosamente. The training profile (``perfil_referencia``) feeds
+    drift monitoring (``falhas.drift``) and local explanations (``falhas.explicar``).
     """
+    from falhas.drift import perfil_referencia
+
+    extras = (
+        {} if resultado.x_treino is None else {"perfil_referencia": perfil_referencia(resultado.x_treino)}
+    )
     return {
         "pipeline": resultado.modelo,
         "limiar": resultado.limiar,
@@ -230,6 +239,7 @@ def empacotar(resultado: Resultado, treinado_em: str | None = None) -> dict[str,
         "sklearn": sklearn.__version__,
         "treinado_em": treinado_em or datetime.now(UTC).isoformat(timespec="seconds"),
         "teste": resultado.teste,
+        **extras,
     }
 
 

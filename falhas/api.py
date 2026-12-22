@@ -11,11 +11,13 @@ from flask import Flask, jsonify, request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from werkzeug.exceptions import HTTPException
 
+from falhas import drift, explicar
 from falhas.dados import FEATURES, criar_features
 from falhas.modelo import nivel_de_risco
 
 MODELO_PADRAO = Path(__file__).resolve().parent.parent / "modelos" / "modelo.joblib"
 MAX_LEITURAS = 1000  # limite por requisição para não travar a API com lotes enormes
+MAX_LEITURAS_DRIFT = 50_000  # /drift compares a whole batch, so it accepts larger payloads
 CHAVES_DO_PACOTE = {"pipeline", "limiar", "nome", "features", "sklearn", "treinado_em", "teste"}
 
 log = logging.getLogger(__name__)
@@ -68,7 +70,35 @@ def create_app(caminho_modelo: str | Path | None = None) -> Flask:
     caminho = caminho_modelo or os.environ.get("MODELO") or MODELO_PADRAO
     pacote = carregar_pacote(caminho)
     pipeline, limiar = pacote["pipeline"], pacote["limiar"]
+    perfil = pacote.get("perfil_referencia")  # absent in packages trained before drift monitoring
+    referencia = explicar.referencia_de_perfil(perfil) if perfil else None
     log.info("Modelo %s carregado de %s (limiar %.4f)", pacote["nome"], caminho, limiar)
+
+    def validar_lote(corpo: Any, maximo: int) -> tuple[list[dict[str, Any]] | None, Any]:
+        """Validates a JSON object or list of readings. Returns (readings, None) or (None, error response)."""
+        if not isinstance(corpo, dict | list):
+            return None, (jsonify({"erro": "Envie um objeto JSON ou uma lista de objetos."}), 400)
+        e_lote = isinstance(corpo, list)
+        leituras = corpo if e_lote else [corpo]
+        if not leituras:
+            return None, (jsonify({"erro": "A lista de leituras está vazia."}), 400)
+        if len(leituras) > maximo:
+            return None, (jsonify({"erro": f"Envie no máximo {maximo} leituras por requisição."}), 413)
+        validadas, detalhes = [], []
+        for indice, item in enumerate(leituras):
+            try:
+                validadas.append(Leitura.model_validate(item).model_dump())
+            except ValidationError as erro:
+                # Em lote, o índice no nome do campo mostra qual leitura veio errada (ex.: "1.torque_nm")
+                prefixo = [indice] if e_lote else []
+                detalhes += [
+                    {"campo": ".".join(map(str, prefixo + list(e["loc"]))), "erro": e["msg"]}
+                    for e in erro.errors(include_url=False)
+                ]
+        if detalhes:
+            log.info("Requisição recusada: %d erro(s) de validação", len(detalhes))
+            return None, (jsonify({"erro": "Leitura inválida.", "detalhes": detalhes}), 400)
+        return validadas, None
 
     @app.errorhandler(HTTPException)
     def erro_http(erro: HTTPException):
@@ -88,42 +118,61 @@ def create_app(caminho_modelo: str | Path | None = None) -> Flask:
             "treinado_em": pacote["treinado_em"],
             "sklearn": pacote["sklearn"],
             "metricas_teste": pacote["teste"],
+            "monitoramento_de_deriva": perfil is not None,
         }
 
     @app.post("/prever")
     def prever():
         corpo = request.get_json(force=True, silent=True)
-        if not isinstance(corpo, dict | list):
-            return jsonify({"erro": "Envie um objeto JSON ou uma lista de objetos."}), 400
-        e_lote = isinstance(corpo, list)
-        leituras = corpo if e_lote else [corpo]
-        if not leituras:
-            return jsonify({"erro": "A lista de leituras está vazia."}), 400
-        if len(leituras) > MAX_LEITURAS:
-            return jsonify({"erro": f"Envie no máximo {MAX_LEITURAS} leituras por requisição."}), 413
-
-        validadas, detalhes = [], []
-        for indice, item in enumerate(leituras):
-            try:
-                validadas.append(Leitura.model_validate(item))
-            except ValidationError as erro:
-                # Em lote, o índice no nome do campo mostra qual leitura veio errada (ex.: "1.torque_nm")
-                prefixo = [indice] if e_lote else []
-                detalhes += [
-                    {"campo": ".".join(map(str, prefixo + list(e["loc"]))), "erro": e["msg"]}
-                    for e in erro.errors(include_url=False)
-                ]
-        if detalhes:
-            log.info("Requisição recusada: %d erro(s) de validação", len(detalhes))
-            return jsonify({"erro": "Leitura inválida.", "detalhes": detalhes}), 400
-
-        resultados = prever_leituras(pipeline, limiar, [v.model_dump() for v in validadas])
+        validadas, erro = validar_lote(corpo, MAX_LEITURAS)
+        if erro:
+            return erro
+        resultados = prever_leituras(pipeline, limiar, validadas)
         log.info(
             "%d leitura(s) avaliada(s), %d com falha prevista",
             len(resultados),
             sum(r["falha_prevista"] for r in resultados),
         )
-        return jsonify(resultados if e_lote else resultados[0])
+        return jsonify(resultados if isinstance(corpo, list) else resultados[0])
+
+    def sem_perfil():
+        return jsonify({"erro": "Este modelo não tem perfil de referência; treine de novo."}), 409
+
+    @app.post("/explicar")
+    def explicar_leitura():
+        """Prediction for one reading plus each input's contribution to the failure probability."""
+        corpo = request.get_json(force=True, silent=True)
+        if isinstance(corpo, list):
+            return jsonify({"erro": "Envie uma única leitura (objeto JSON)."}), 400
+        validadas, erro = validar_lote(corpo, 1)
+        if erro:
+            return erro
+        if referencia is None:
+            return sem_perfil()
+        explicacao = explicar.explicar(pipeline, validadas[0], referencia)
+        p = explicacao["probabilidade_falha"]
+        return jsonify(
+            {
+                **explicacao,
+                "falha_prevista": bool(p >= limiar),
+                "risco": nivel_de_risco(p, limiar),
+                "limiar": limiar,
+            }
+        )
+
+    @app.post("/drift")
+    def deriva():
+        """Population Stability Index of a batch of readings against the training data."""
+        validadas, erro = validar_lote(request.get_json(force=True, silent=True), MAX_LEITURAS_DRIFT)
+        if erro:
+            return erro
+        if perfil is None:
+            return sem_perfil()
+        try:
+            relatorio = drift.comparar(perfil, pd.DataFrame(validadas))
+        except ValueError as falha:
+            return jsonify({"erro": str(falha)}), 400
+        return jsonify(relatorio)
 
     return app
 

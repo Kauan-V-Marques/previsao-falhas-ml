@@ -12,7 +12,8 @@ speed, torque and tool wear) it predicts whether an operation will end in a fail
 be stopped for maintenance **before** it breaks.
 
 The project goes from exploratory analysis to a **validated REST API and a batch-scoring CLI** serving
-the trained model, with tests, CI and a Docker image.
+the trained model, with a cost-aware evaluation and model card, **per-prediction explanations**, **data
+drift monitoring** and **experiment tracking**, plus tests, CI and a Docker image.
 
 ## Results
 
@@ -77,11 +78,54 @@ flowchart LR
     treinar --> pkg[(modelos/modelo.joblib<br/>pipeline + threshold + metadata)]
     treinar --> aval["falhas.avaliacao<br/>cost, calibration, bootstrap CIs,<br/>slices, failure modes"]
     aval --> rel[(relatorio/<br/>metricas.json, charts,<br/>model_card.md)]
+    treinar --> exp[(experimentos/<br/>historico.jsonl)]
     pkg --> api["falhas.api<br/>Flask + Pydantic"]
     pkg --> prever["falhas.prever<br/>batch CSV scoring"]
-    client([HTTP client]) -->|POST /prever| api
-    batch([CSV of readings]) --> prever
+    pkg --> drift["falhas.drift<br/>PSI vs training profile"]
+    client([HTTP client]) -->|"/prever · /explicar · /drift"| api
+    batch([CSV of readings]) --> prever & drift
 ```
+
+## Explainability, drift monitoring and experiment tracking
+
+**Why this reading?** Global importance says what matters on average; operators need to know why *this*
+machine was flagged. [`falhas/explicar.py`](falhas/explicar.py) replaces each input, one at a time, with
+its typical training value (median sensor, most common product type), recomputes the physics features
+and measures the drop in failure probability. It is model-agnostic and speaks in the units the user sent:
+
+```bash
+curl -X POST localhost:5000/explicar -H "Content-Type: application/json" -d @exemplos/leitura.json
+python -m falhas.prever exemplos/leituras.csv --explicar     # adds a principais_fatores column
+```
+
+| Reading | Failure probability | Main factors |
+|---|---|---|
+| worn tool, 68 Nm torque | 0.99 | `torque_nm (+0.88)`; `rotacao_rpm (+0.09)` |
+| hot air (302.6 K), 1,340 rpm | 0.89 | `temp_ar_k (+0.89)`; `rotacao_rpm (+0.82)` (the heat-dissipation mechanism) |
+| 2,650 rpm, 12 Nm | 0.96 | `torque_nm (+0.65)`; `rotacao_rpm (+0.23)` (power failure) |
+
+**Is the model still looking at the same world?** Training stores a profile of every feature (training
+deciles, mean, range, product mix) in the model package. [`falhas/drift.py`](falhas/drift.py) compares a
+batch of new readings against it with the **Population Stability Index** (< 0.10 stable, 0.10-0.25
+moderate, > 0.25 significant) and reports the mean shift in standard deviations and the share of values
+outside the training range. It runs as a CLI that exits with code 1 on significant drift (ready for a
+cron job or a pipeline gate) and as `POST /drift`:
+
+```bash
+python -m falhas.drift exemplos/leituras_deriva.csv
+```
+
+[`exemplos/leituras_deriva.csv`](exemplos/leituras_deriva.csv) holds 300 real operations with the air 4 K
+hotter and tools 60 minutes more worn: the check flags air and process temperature (PSI 4.5 and 6.4), tool
+wear (1.8) and tool strain (1.1), while correctly leaving the temperature *gap*, torque and speed stable.
+CI asserts both sides: the training data is stable and the drifted sample is caught.
+
+**Which run produced this model?** Every training run appends a record to
+`experimentos/historico.jsonl` ([`falhas/experimentos.py`](falhas/experimentos.py)): git commit (marked
+`+sujo` when there are uncommitted changes), dataset SHA-256, parameters, CV score of every candidate,
+chosen model, threshold, test metrics, cost and library versions. `python -m falhas.experimentos` lists
+the runs and `--comparar` shows what changed between the last two (data, parameters, model, metric
+deltas). CI publishes the ledger, the metrics, the drift reports and the model card as a build artifact.
 
 ## Key decisions
 
@@ -127,8 +171,8 @@ python -m falhas.treinar --custo-fn 25 --custo-fp 2   # evaluate with your own f
 flask --app falhas.api run        # API at http://localhost:5000
 ```
 
-Or use the [`Makefile`](Makefile): `make install`, `make train`, `make serve`, `make predict`, `make test`,
-`make lint` (run `make help` for the full list).
+Or use the [`Makefile`](Makefile): `make install`, `make train`, `make serve`, `make predict`,
+`make explain`, `make drift`, `make experiments`, `make test`, `make lint` (run `make help` for the full list).
 
 ### API
 
@@ -143,7 +187,9 @@ curl -X POST localhost:5000/prever -H "Content-Type: application/json" -d @exemp
 | Endpoint | Description |
 |---|---|
 | `POST /prever` | One reading (object) or a batch (list of up to 1,000). Returns probability, decision and risk level (`baixo` / `medio` / `alto`) |
-| `GET /modelo` | Model in use, threshold, feature list, training date and test metrics |
+| `POST /explicar` | One reading: prediction plus each input's contribution to the failure probability |
+| `POST /drift` | A batch of at least 30 readings: PSI and drift level of every feature against the training data |
+| `GET /modelo` | Model in use, threshold, feature list, training date, test metrics and whether drift monitoring is available |
 | `GET /health` | Liveness check |
 
 Input validation (Pydantic, strict mode):
@@ -184,7 +230,7 @@ pytest                     # or: make test
 pytest --cov               # with coverage
 ```
 
-The 84 tests check:
+The 118 tests check:
 
 - no leakage columns reach the model, and the physics features are computed correctly
 - data loading errors (missing file, missing columns, missing values, invalid product type)
@@ -193,24 +239,31 @@ The 84 tests check:
 - the API responses, including every validation rule and model-package compatibility checks
 - the evaluation suite on hand-computed cases: calibration (ECE), cost and cost-optimal threshold, threshold
   sweep, bootstrap intervals, slices, recall by failure mode and the model card sections
-- end-to-end runs of the training CLI (with charts and custom costs) and the batch-scoring CLI
+- local explanations (an overstrain reading is explained by torque and wear, a typical one by nothing),
+  PSI on known cases, drift detection of shifted sensors and product mix, and the experiment ledger
+- the `/explicar` and `/drift` endpoints, including packages trained before drift profiles existed (409)
+- end-to-end runs of the training, batch-scoring (with explanations) and drift CLIs
 
 GitHub Actions runs ruff (lint + format), the test suite with coverage on Python 3.11, 3.12 and 3.13, a full
-training run followed by batch scoring of the sample CSV, and builds the Docker image and smoke-tests the
-running container (`/health` and a real prediction).
+training run followed by batch scoring with explanations, the two drift checks and the experiment ledger
+(uploaded with the report as an artifact), and builds the Docker image and smoke-tests the running
+container (`/health`, a real prediction and an explanation).
 
 ## Project structure
 
 ```text
 dados/ai4i2020.csv        dataset (CC BY 4.0, credits in dados/LEIAME.md)
-exemplos/                 synthetic sample inputs for the API and the batch CLI
+exemplos/                 sample inputs for the API, the batch CLI and the drift check
 falhas/dados.py           loading, validation, cleaning and physics features
 falhas/modelo.py          candidates, cross-validation, F2 threshold, metrics, model package
 falhas/avaliacao.py       test-set evaluation: costs, calibration, bootstrap CIs, slices, failure modes
 falhas/cartao.py          model card generator (relatorio/model_card.md)
 falhas/treinar.py         training CLI: model .joblib, metricas.json, charts and model card
 falhas/api.py             Flask API with Pydantic validation
-falhas/prever.py          batch-scoring CLI for CSV files
+falhas/prever.py          batch-scoring CLI for CSV files (optionally with explanations)
+falhas/explicar.py        per-prediction explanations (occlusion on the raw inputs)
+falhas/drift.py           training profile and PSI drift monitoring (CLI + /drift)
+falhas/experimentos.py    experiment ledger (JSONL) and run comparison CLI
 notebooks/analise.ipynb   commented EDA and modeling (generated by notebooks/gerar_notebook.py)
 relatorio/                metrics, charts and model card of the current model
 tests/                    pytest suite (data, model, API, CLIs)
@@ -235,7 +288,9 @@ Modelo de **manutenção preditiva** no dataset AI4I 2020: prevê, a partir dos 
 se a operação vai terminar em falha. Colunas de vazamento removidas, features físicas (potência, delta de
 temperatura, esforço da ferramenta), comparação de três modelos por PR-AUC em validação cruzada e limiar
 escolhido pelo F2. No teste: **85% de recall e 91% de precisão**, com intervalos de confiança por bootstrap,
-análise de custo (84% mais barato que não ter modelo), calibração, recall por causa de falha e model card. O modelo é servido por uma API Flask com
-validação Pydantic estrita e por uma linha de comando para avaliar CSVs em lote, com 84 testes, CI e Docker.
+análise de custo (84% mais barato que não ter modelo), calibração, recall por causa de falha e model card.
+Cada previsão pode ser explicada (`/explicar`), a deriva dos dados é monitorada por PSI (`/drift` e
+`python -m falhas.drift`) e cada treino fica registrado num histórico de experimentos. O modelo é servido por uma API Flask com
+validação Pydantic estrita e por uma linha de comando para avaliar CSVs em lote, com 118 testes, CI e Docker.
 
 </details>

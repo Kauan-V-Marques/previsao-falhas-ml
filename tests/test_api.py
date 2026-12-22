@@ -189,3 +189,50 @@ def test_pacote_incompativel_e_recusado(caminho_modelo, tmp_path):
         create_app(tmp_path / "incompleto.joblib")
     with pytest.raises(ValueError, match="outras features"):
         create_app(tmp_path / "outras.joblib")
+
+
+def test_explicar_mostra_por_que_a_leitura_e_de_risco(client):
+    resposta = client.post("/explicar", json=SOBRECARGA)
+
+    corpo = resposta.get_json()
+    assert resposta.status_code == 200
+    assert corpo["falha_prevista"] is True
+    assert corpo["probabilidade_falha"] > corpo["probabilidade_leitura_tipica"]
+    assert {c["campo"] for c in corpo["contribuicoes"]} == set(NORMAL)
+
+
+def test_explicar_valida_e_recusa_lote(client):
+    assert client.post("/explicar", json=[NORMAL]).status_code == 400
+    assert client.post("/explicar", json={**NORMAL, "torque_nm": "alto"}).status_code == 400
+
+
+def test_drift_de_lote_deslocado(client):
+    lote = [{**NORMAL, "temp_ar_k": 305.0 + (i % 5) * 0.1, "torque_nm": 30.0 + i % 25} for i in range(60)]
+
+    resposta = client.post("/drift", json=lote)
+
+    corpo = resposta.get_json()
+    assert resposta.status_code == 200
+    assert corpo["nivel_geral"] == "significativo"
+    assert "temp_ar_k" in corpo["variaveis_com_deriva"]
+
+
+def test_drift_com_poucas_leituras(client):
+    resposta = client.post("/drift", json=[NORMAL] * 5)
+
+    assert resposta.status_code == 400
+    assert "pelo menos" in resposta.get_json()["erro"]
+
+
+def test_endpoints_de_perfil_com_pacote_antigo(caminho_modelo, tmp_path):
+    import joblib
+
+    pacote = joblib.load(caminho_modelo)
+    pacote.pop("perfil_referencia")
+    joblib.dump(pacote, tmp_path / "antigo.joblib")
+    antigo = create_app(tmp_path / "antigo.joblib").test_client()
+
+    assert antigo.post("/prever", json=NORMAL).status_code == 200
+    assert antigo.post("/explicar", json=NORMAL).status_code == 409
+    assert antigo.post("/drift", json=[NORMAL] * 40).status_code == 409
+    assert antigo.get("/modelo").get_json()["monitoramento_de_deriva"] is False

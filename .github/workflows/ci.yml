@@ -58,9 +58,30 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python -m falhas.treinar --sem-graficos --relatorio relatorio-ci --modelo modelos/ci.joblib
 
-      - name: Score the sample CSV with the trained model
+      - name: Score the sample CSV with the trained model (with explanations)
         if: matrix.python-version == '3.12'
-        run: python -m falhas.prever exemplos/leituras.csv --modelo modelos/ci.joblib
+        run: python -m falhas.prever exemplos/leituras.csv --modelo modelos/ci.joblib --explicar
+
+      - name: Drift monitoring (training data stable, drifted sample flagged)
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m falhas.drift dados/ai4i2020.csv --modelo modelos/ci.joblib -o relatorio-ci/deriva-treino.json
+          if python -m falhas.drift exemplos/leituras_deriva.csv --modelo modelos/ci.joblib -o relatorio-ci/deriva-exemplo.json; then
+            echo "expected significant drift in exemplos/leituras_deriva.csv" && exit 1
+          fi
+
+      - name: Experiment ledger of this run
+        if: matrix.python-version == '3.12'
+        run: python -m falhas.experimentos
+
+      - name: Upload training report, model card and experiment ledger
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-report
+          path: |
+            relatorio-ci/
+            experimentos/historico.jsonl
 
   docker:
     runs-on: ubuntu-latest
@@ -80,6 +101,9 @@ jobs:
           curl -fsS -X POST localhost:8000/prever -H "Content-Type: application/json" \
             -d @exemplos/leitura.json | tee resposta.json
           grep -q '"falha_prevista"' resposta.json
+          curl -fsS -X POST localhost:8000/explicar -H "Content-Type: application/json" \
+            -d @exemplos/leitura.json | tee explicacao.json
+          grep -q '"contribuicoes"' explicacao.json
 
       - name: Container logs
         if: always()

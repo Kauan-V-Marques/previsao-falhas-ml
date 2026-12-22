@@ -9,3 +9,5 @@ modelos/
 coverage.xml
 htmlcov/
 relatorio-ci/
+experimentos/
+deriva.json

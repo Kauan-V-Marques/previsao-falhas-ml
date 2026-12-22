@@ -18,6 +18,7 @@ def test_treino_de_ponta_a_ponta_salva_modelo_e_relatorio(csv_pequeno, tmp_path,
             "--dobras", "2",
             "--sem-graficos",
             "--quieto",
+            "--sem-historico",
         ]
     )  # fmt: skip
 
@@ -46,6 +47,7 @@ def test_treino_com_graficos_e_custos_personalizados(csv_pequeno, tmp_path):
             "--custo-fp", "2",
             "--bootstrap", "0",
             "--quieto",
+            "--sem-historico",
         ]
     )  # fmt: skip
 

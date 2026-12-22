@@ -71,3 +71,28 @@ def test_erros_de_arquivo(caminho_modelo, tmp_path, caplog, conteudo, mensagem):
 def test_modelo_inexistente(tmp_path, caplog):
     assert prever.main([str(EXEMPLO), "--modelo", str(tmp_path / "x.joblib")]) == 1
     assert "falhas.treinar" in caplog.text
+
+
+def test_explicar_adiciona_os_principais_fatores(caminho_modelo, tmp_path):
+    saida = tmp_path / "explicado.csv"
+
+    codigo = prever.main([str(EXEMPLO), "--modelo", str(caminho_modelo), "-o", str(saida), "--explicar"])
+
+    assert codigo == 0
+    resultado = pd.read_csv(saida, keep_default_na=False)
+    assert "principais_fatores" in resultado.columns
+    # every reading predicted as failure is explained by at least one input
+    falhas = resultado[resultado["falha_prevista"]]
+    assert (falhas["principais_fatores"].str.len() > 0).all()
+
+
+def test_explicar_exige_perfil_no_pacote(caminho_modelo, tmp_path, caplog):
+    import joblib
+
+    pacote = joblib.load(caminho_modelo)
+    pacote.pop("perfil_referencia")
+    antigo = tmp_path / "antigo.joblib"
+    joblib.dump(pacote, antigo)
+
+    assert prever.main([str(EXEMPLO), "--modelo", str(antigo), "--explicar"]) == 1
+    assert "perfil de referência" in caplog.text

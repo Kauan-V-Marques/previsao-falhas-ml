@@ -93,5 +93,6 @@ Brier score 0.0089 (always predicting the failure rate: 0.0328), expected calibr
   re-validated before use, and the threshold re-tuned to the plant's real costs.
 - Random failures (RNF) are, by construction, not predictable from the sensors.
 - Small test set: with ~68 failures each one moves recall by ~1.5 points (hence the intervals).
-- Inputs outside the training ranges are rejected by the API validation; gradual sensor drift is
-  not detected by the model itself and needs monitoring.
+- Inputs outside the physical ranges are rejected by the API validation. Gradual sensor drift or a
+  new product mix is not visible in a single prediction: monitor batches with `python -m falhas.drift`
+  or `POST /drift` (PSI against the training profile) and retrain when it reports significant drift.

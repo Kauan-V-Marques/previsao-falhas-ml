@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ import numpy as np  # noqa: E402
 from sklearn.inspection import PartialDependenceDisplay  # noqa: E402
 from sklearn.metrics import PrecisionRecallDisplay  # noqa: E402
 
-from falhas import avaliacao, cartao, dados, modelo  # noqa: E402
+from falhas import avaliacao, cartao, dados, experimentos, modelo  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -208,6 +209,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--bootstrap", type=int, default=1000, help="reamostragens dos intervalos de confiança (0 desliga)"
     )
+    parser.add_argument(
+        "--historico",
+        default=str(experimentos.HISTORICO_PADRAO),
+        help="histórico de experimentos (JSONL) onde a execução é registrada",
+    )
+    parser.add_argument("--sem-historico", action="store_true", help="não registra a execução no histórico")
     parser.add_argument("-q", "--quieto", action="store_true", help="mostra só avisos e erros no log")
     args = parser.parse_args(argv)
     if args.custo_fn <= 0 or args.custo_fp <= 0:
@@ -221,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         datefmt="%H:%M:%S",
     )
 
+    inicio = time.perf_counter()
     try:
         tabela = dados.carregar(args.dados)
         log.info(
@@ -268,6 +276,18 @@ def main(argv: list[str] | None = None) -> int:
     if not args.sem_graficos:
         salvar_graficos(resultado, pasta, avaliacao_teste)
     log.info("Relatório e model card salvos em %s", pasta)
+
+    if not args.sem_historico:
+        registro = experimentos.montar_registro(
+            relatorio,
+            parametros={"dobras": args.dobras, "custo_fn": args.custo_fn, "custo_fp": args.custo_fp},
+            dados=Path(args.dados),
+            linhas=len(tabela),
+            duracao_s=time.perf_counter() - inicio,
+            versoes={"sklearn": pacote["sklearn"]},
+        )
+        experimentos.registrar(registro, Path(args.historico))
+        log.info("Execução %s registrada em %s", registro["id"], args.historico)
 
     print(json.dumps(relatorio, indent=2, ensure_ascii=False))
     return 0
